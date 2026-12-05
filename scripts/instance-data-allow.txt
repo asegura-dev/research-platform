@@ -31,3 +31,9 @@ docker@docker.com
 # The commit of actions/checkout v7.0.1 that the workflow is pinned to
 # (.github/workflows/checks.yml).
 3d3c42e5aac5ba805825da76410c181273ba90b1
+
+# systemd's names for the three instances of the backups' rsnapshot unit,
+# one per level (config/systemd/; backups guide, section 5).
+rsnapshot-workstation@hourly.service
+rsnapshot-workstation@daily.service
+rsnapshot-workstation@weekly.service
