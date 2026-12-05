@@ -1,0 +1,13 @@
+# Installed as /etc/systemd/system/rsnapshot-workstation-hourly.timer
+# (docs/guides/back-up-at-home.md). A pull while the workstation is off or in
+# Windows fails, and the next hour's catches up, so a missed hour is not run
+# later.
+[Unit]
+Description=Back up the workstation's results every hour
+
+[Timer]
+OnCalendar=hourly
+Unit=rsnapshot-workstation@hourly.service
+
+[Install]
+WantedBy=timers.target

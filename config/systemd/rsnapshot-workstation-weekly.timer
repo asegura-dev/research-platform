@@ -1,0 +1,14 @@
+# Installed as /etc/systemd/system/rsnapshot-workstation-weekly.timer
+# (docs/guides/back-up-at-home.md). Ten minutes before the daily rotation, for
+# the reason its timer gives. A rotation missed while the service host was off
+# runs when it starts again.
+[Unit]
+Description=Rotate the workstation's copies every week
+
+[Timer]
+OnCalendar=Sun *-*-* 23:40:00
+Persistent=true
+Unit=rsnapshot-workstation@weekly.service
+
+[Install]
+WantedBy=timers.target

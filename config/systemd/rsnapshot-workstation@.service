@@ -1,0 +1,14 @@
+# Installed as /etc/systemd/system/rsnapshot-workstation@.service
+# (docs/guides/back-up-at-home.md). One run of rsnapshot at the level that
+# names the instance: rsnapshot-workstation@hourly pulls the results from the
+# workstation, and @daily and @weekly only rotate the copies already here.
+# Each level has its own timer.
+[Unit]
+Description=Back up the workstation's results: rsnapshot %i
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rsnapshot -c /etc/rsnapshot-workstation.conf %i
+Nice=10

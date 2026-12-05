@@ -1,0 +1,16 @@
+# Installed as /etc/systemd/system/rsnapshot-workstation-daily.timer
+# (docs/guides/back-up-at-home.md). Daily and weekly run between the hourly
+# pulls, the larger level first, as rsnapshot's manual advises: the daily
+# rotation takes the oldest hourly copy, so the next hourly one has nothing to
+# delete. A rotation missed while the service host was off runs when it
+# starts again.
+[Unit]
+Description=Rotate the workstation's copies every day
+
+[Timer]
+OnCalendar=*-*-* 23:50:00
+Persistent=true
+Unit=rsnapshot-workstation@daily.service
+
+[Install]
+WantedBy=timers.target
