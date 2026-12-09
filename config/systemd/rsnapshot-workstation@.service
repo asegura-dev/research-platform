@@ -3,6 +3,13 @@
 # names the instance: rsnapshot-workstation@hourly pulls the results from the
 # workstation, and @daily and @weekly only rotate the copies already here.
 # Each level has its own timer.
+#
+# flock makes the levels take turns: after a boot that missed Sunday's 23:40
+# and 23:50, the weekly and daily rotations start together, and rsnapshot's
+# own lockfile would fail the second one. rsnapshot exits with 2 when a copy
+# ends with warnings, for files that vanished during the pull or that rsync
+# could not read in full: the copy holds everything else, so it counts as a
+# success, and the warning stays in the journal.
 [Unit]
 Description=Back up the workstation's results: rsnapshot %i
 Wants=network-online.target
@@ -10,5 +17,6 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/rsnapshot -c /etc/rsnapshot-workstation.conf %i
+ExecStart=/usr/bin/flock /run/rsnapshot-workstation.lock /usr/bin/rsnapshot -c /etc/rsnapshot-workstation.conf %i
+SuccessExitStatus=2
 Nice=10
