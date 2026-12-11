@@ -1,0 +1,13 @@
+# Installed as /etc/systemd/system/rsnapshot-workstation-notice.timer
+# (docs/guides/back-up-at-home.md). Every day at 21:10, after the 21:00 copy.
+# A day the service host is off at that hour has no notice: it only informs,
+# and the backups check on healthchecks.io still emails when a day passes
+# without a good copy.
+[Unit]
+Description=Tell the phone every day how the workstation's backups went
+
+[Timer]
+OnCalendar=*-*-* 21:10:00
+
+[Install]
+WantedBy=timers.target

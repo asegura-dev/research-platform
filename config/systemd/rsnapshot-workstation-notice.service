@@ -1,0 +1,13 @@
+# Installed as /etc/systemd/system/rsnapshot-workstation-notice.service
+# (docs/guides/back-up-at-home.md). Tells the phone, through ntfy, how the
+# workstation's copies went in the last 24 hours. Under systemd, root has no
+# HOME, and notify would look for its configuration in $HOME/.config:
+# XDG_CONFIG_HOME makes it read /etc/research-platform/ntfy.env instead, which
+# only root can read.
+[Unit]
+Description=Tell the phone how the workstation's backups went
+
+[Service]
+Type=oneshot
+Environment=XDG_CONFIG_HOME=/etc
+ExecStart=/usr/local/sbin/rsnapshot-workstation-notice
