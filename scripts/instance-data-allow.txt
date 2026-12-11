@@ -37,3 +37,8 @@ docker@docker.com
 rsnapshot-workstation@hourly.service
 rsnapshot-workstation@daily.service
 rsnapshot-workstation@weekly.service
+
+# systemd's message ID for the journal's "Starting <unit>…" lines, the same on
+# every machine (journalctl --list-catalog), which the backups' daily notice
+# counts (scripts/rsnapshot-workstation-notice.sh).
+7d4958e842da4a758f6c1cdc7b36dcc5
