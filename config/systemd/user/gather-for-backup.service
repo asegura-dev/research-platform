@@ -1,0 +1,11 @@
+# Installed as ~/.config/systemd/user/gather-for-backup.service
+# (docs/guides/back-up-at-home.md). Copies the folders on
+# ~/.config/research-platform/gather.list into the folder that the service
+# host backs up, where its hourly pull finds them.
+[Unit]
+Description=Gather the listed folders for the service host's backup
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/gather-for-backup
+Nice=10

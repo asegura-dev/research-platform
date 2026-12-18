@@ -1,0 +1,13 @@
+# Installed as ~/.config/systemd/user/gather-for-backup.timer
+# (docs/guides/back-up-at-home.md). At ten to every hour, so that the service
+# host's pull, on the hour, finds the folders as they were then. After a time
+# switched off, Persistent=true gathers them as soon as the workstation is on.
+[Unit]
+Description=Gather the folders for the backup at ten to every hour
+
+[Timer]
+OnCalendar=*-*-* *:50:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
