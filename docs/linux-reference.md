@@ -8,7 +8,8 @@
 > **Status:** written on 2026-11-04, from the guides at commit `67beafb`.
 > Revised on 2026-11-24 with the user services of the long runs guide, on
 > 2026-11-26 with the commands of that guide's first run, and on 2026-11-27
-> with those of its rehearsal.
+> with those of its rehearsal. Revised on 2026-12-20 with the commands of the
+> backups guide, sections 1 to 7.
 
 The examples use the names of the platform's design, such as `server` for the
 service host's SSH alias and `/srv/ntfy` for ntfy's folder, never an
@@ -109,6 +110,22 @@ for k in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$k"; done   # one finge
 until [ -e "$F" ]; do sleep 60; done                                  # looks once a minute until the file in F exists
 ```
 
+**Reading, printing and testing values.**
+
+```bash
+read -r KEY                                    # waits for one line, such as a pasted key, and keeps it in KEY
+printf '%s\t%s\n' lab '~/lab'                  # lab, a tab, and ~/lab as it is: between quotes, ~ is not your home
+echo "${#T}"                                   # how many characters T holds, not what: 32 for an ntfy token
+unset T                                        # forgets T, without closing the terminal
+[ -z "$(tail -c 1 FILE)" ] && echo "ends with a newline"   # -z succeeds when the text is empty
+sudo env XDG_CONFIG_HOME=/etc notify "Test."   # runs notify with that variable set, for this command alone
+```
+
+`read -r` keeps a backslash as it is. `printf` writes its arguments into its
+format, `%s` for each one, `\t` a tab and `\n` the end of a line, and adds
+nothing else. `$( )` drops the newlines at the end of what it keeps, so the
+last character of a file that ends with one comes out empty.
+
 **Finding a program.** `command -v` prints where a program is, or nothing when
 it is not installed:
 
@@ -165,7 +182,8 @@ three groups:
 | 755 | The owner writes; everyone reads, and runs or enters | Programs and ordinary folders: `notify`, `/srv/ntfy` |
 
 ```bash
-stat -c '%a' ~/.config/research-platform/ntfy.env   # 600
+stat -c '%a' ~/.config/research-platform/ntfy.env              # 600
+sudo stat -c '%a %U %n' /etc/research-platform/ntfy.env       # 600 root /etc/research-platform/ntfy.env: permissions, owner and name
 ```
 
 **Creating with the right permissions.** `install` copies files, or creates a
@@ -180,6 +198,17 @@ install -m 755 ~/src/research-platform/scripts/notify.sh ~/.local/bin/notify    
 
 **Careful:** these commands change the machine, and `install` replaces a file
 that is already there.
+
+`install -m 600 /dev/null` followed by a file creates it empty, with those
+permissions, ready for a secret. `touch` creates an empty file too, or only
+changes the date of one that exists, and `chmod` changes the permissions of a
+file that exists:
+
+```bash
+sudo install -m 600 /dev/null /etc/research-platform/ntfy.env   # changes: an empty file that only root reads
+sudo touch /etc/research-platform/backups.env                    # changes: an empty file, with the usual permissions
+sudo chmod 600 /etc/research-platform/backups.env                # changes: now only root reads and writes it
+```
 
 `umask` sets the permissions that new files get: `077` leaves everything to
 their owner. Inside parentheses, it lasts only for that line. The ntfy guide
@@ -202,15 +231,77 @@ this repository is checked:
 sha256sum config/ntfy/server.yml /srv/ntfy/server.yml   # the same fingerprint twice: the installed file is the repository's
 ```
 
+`cmp` compares two files byte by byte. It prints nothing when they are the
+same, and the first difference when they are not:
+
+```bash
+cmp scripts/gather-for-backup.sh ~/.local/bin/gather-for-backup && echo same   # same: the installed copy is the repository's
+```
+
 **Finding and counting files.**
 
 ```bash
-find . -type f -name '*.dcm' | wc -l    # how many DICOM files there are below this folder
+find . -type f -name '*.dcm' | wc -l                       # how many DICOM files there are below this folder
+find ~/data/petct-kd/elsewhere -mindepth 1 | wc -l         # how many files and folders below it, itself not counted
+find ~/data/petct-kd/converted -mindepth 2 -type d         # the folders two levels or more below it
+find ~/data/petct-kd/nnunet/raw -type f -links +1 | wc -l  # files with more than one name
+ls -la ~/.ssh                                              # -a: also the names that start with a dot
+ls -ld /var/backups/workstation                            # -d: the folder itself, not what it holds
 ```
+
+**How much space.** `du` adds up the space that files take, and `sort -h`
+orders sizes such as 12M and 1.6G:
+
+```bash
+du -sh ~/data/petct-kd/* | sort -h          # each folder's total, the largest last
+sudo du -sh /var/backups/workstation/hourly.0 /var/backups/workstation/hourly.1   # the second counts only what the first does not hold
+```
+
+A file can have more than one name, a *hard link*: the same content, stored
+once. One `du` counts it once, which is how 24 snapshots of a folder take
+little more than one, and `find -links +1` lists such files.
 
 **Careful:** `cp` and `mv` replace a file of the same name without asking, and
 `rm` deletes without a trash bin. Before any of them, look with `ls`, and keep
 a copy of what cannot be made again.
+
+**Copying folders: rsync.** `rsync -a` copies a folder with its permissions,
+owners and dates, and the next time sends only what changed. A `/` at the end
+of the source copies what the folder holds, not the folder itself:
+
+```bash
+rsync -a --dry-run --itemize-changes ~/notes/ /tmp/notes-copy/        # one line per file it would copy; copies nothing
+rsync -a --delete --exclude=.venv/ ~/notes/ /tmp/notes-copy/          # changes: the copy matches the folder, without its .venv
+rsync -a --dry-run --stats ~/notes/ /tmp/notes-copy/ | grep -E '^(Number of files|Total file size)'   # how many files and bytes it would copy
+sudo rsync -e "ssh -i /root/.ssh/rsnapshot_ed25519" --list-only "$WS:/"   # over SSH, with that key: what the workstation lets it see, WS being its user@name
+```
+
+| Option | Does |
+|---|---|
+| `-a` | Copies folders whole, with permissions, owners, dates and links |
+| `--dry-run` | Says what it would do, and does nothing |
+| `--stats`, `--itemize-changes` | Counts the files and bytes; prints one line per change |
+| `--delete` | Deletes from the copy what is no longer in the source |
+| `--exclude=`, `--exclude-from=` | Leaves out what matches a pattern; the patterns in a file |
+| `-e "ssh -i KEY"` | Goes over SSH, with that key (section 7) |
+| `--list-only` | Lists, and copies nothing |
+
+It ends with 0 when it worked, 23 when some files could not be copied, and 24
+when some vanished while it copied.
+
+**Careful:** `--delete` deletes files in the copy. Run it with `--dry-run`
+first, and never point it at a folder that holds anything else.
+
+**Snapshots: rsnapshot.** rsnapshot runs rsync into a new snapshot, a folder in
+which a file that did not change is a hard link to the one before
+([backups guide](guides/back-up-at-home.md)). Its configuration separates its
+fields with tabs, not spaces:
+
+```bash
+sudo rsnapshot -c /etc/rsnapshot-workstation.conf configtest   # Syntax OK
+sudo rsnapshot -c /etc/rsnapshot-workstation.conf -t hourly    # prints the commands of a copy, without running them
+sudo rsnapshot -c /etc/rsnapshot-workstation.conf hourly       # changes: makes a copy now, as hourly.0
+```
 
 ## 3. Text
 
@@ -225,13 +316,17 @@ Most commands print text, and these tools cut it down to what matters:
 | `sed -E 's/old/new/'` | Replaces text | `sed -E 's/tk_[a-z0-9]+/tk_…/'` hides a token |
 | `awk '{print $2}'` | Prints a column; spaces separate them | `ssh -G server \| awk '/^hostname /{print $2}'` |
 | `awk -F=` | Separates the columns by `=` instead | `awk -F= '{print $1, length($2)}' ntfy.env` prints each name and the length of its value, never the value |
-| `head -n 1`, `tail -n 20`, `tail -n +2` | The first line; the last 20; from the second one on | `tail -n +2` skips a header |
+| `awk -F'\t' '$1 == "backup" {print $2}'` | In a tab-separated file, the second column of the lines whose first one is `backup` | Reads the source from rsnapshot's configuration |
+| `cat -A` | Shows what cannot be seen: a tab as `^I`, the end of a line as `$`, and Windows' `\r` as `^M` | Checks that a list is separated by tabs |
+| `head -n 1`, `tail -n 20`, `tail -n +2`, `tail -c 1` | The first line; the last 20; from the second one on; the last character | `tail -n +2` skips a header |
 | `tail -f` | Keeps printing a file's new lines as they come, until Ctrl+C | `tail -f ~/.local/state/research-platform/runs/spleen-q1/output.log` follows a run's output |
 | `python3 -m json.tool` | Prints a JSON file one field per line | `python3 -m json.tool platform.json \| grep event` lists a run's events |
-| `cut -f1` | The first column of a tab-separated file | |
-| `sort -u` | Sorts, without repeats | |
+| `cut -f1`, `cut -d' ' -f1,3` | The first column of a tab-separated file; the first and third, separated by spaces | `cut -d' ' -f1,3 key.pub` prints a public key's type and label, without the key |
+| `sort -u`, `sort -h` | Sorts, without repeats; sorts sizes such as 12M and 1.6G | |
+| `uniq -c` | Counts each run of equal lines; after `sort`, each distinct line | `sort \| uniq -c` prints `18 JOB_RESULT=done` |
 | `wc -l` | Counts lines | |
-| `tr -d '[:space:]'` | Deletes characters | Removes stray spaces from a value |
+| `tr -d '[:space:]'`, `tr '\|' '\t'` | Deletes characters; replaces each one with another | Removes stray spaces from a value; turns `\|` into the tabs that rsnapshot's configuration needs |
+| `head -c 24 /dev/urandom \| base64` | 24 random bytes, as text | A password that nobody needs to know |
 
 Together they answer a question in one line:
 
@@ -252,6 +347,8 @@ sudo apt update                        # refreshes the lists of what can be inst
 sudo apt install lm-sensors            # installs a package, and what it needs
 sudo apt full-upgrade                  # installs every update, removing packages when an update needs it
 dpkg -l | grep -E '^ii +docker'        # the installed packages whose names start with docker
+apt-cache policy rsnapshot             # Installed: its version, or (none); Candidate: the one apt would install
+dpkg -s rsnapshot | grep -E '^(Status|Version)'   # install ok installed, and its version
 ```
 
 **Careful:** `apt install`, `full-upgrade` and `remove` list what they will
@@ -287,6 +384,9 @@ systemctl status ssh.socket --no-pager   # its state, and its last log lines
 systemctl is-enabled docker              # enabled: it starts with the machine
 systemctl is-active docker               # active: it is running now
 sudo systemctl restart docker            # stops it and starts it again
+sudo systemctl start rsnapshot-workstation-notice.service   # runs it once now; a one-shot service stops when its work ends
+systemctl list-unit-files 'rsnapshot*' --no-pager           # the unit files installed, and whether each one is enabled
+systemctl --failed --no-pager                               # the units whose last run failed: 0 loaded units listed, when none
 ```
 
 **Timers.**
@@ -295,6 +395,9 @@ sudo systemctl restart docker            # stops it and starts it again
 systemctl list-timers service-host-heartbeat.timer --no-pager   # when it ran last, and when it runs next
 sudo systemctl enable --now service-host-heartbeat.timer        # starts it now, and at every boot
 ```
+
+In a narrow terminal, `list-timers` cuts its columns; `--full` keeps them
+whole.
 
 After a unit file under `/etc/systemd/system` is added or changed,
 `sudo systemctl daemon-reload` makes systemd read it again.
@@ -320,12 +423,26 @@ journalctl -u systemd-oomd --since today                       # what the out-of
 dates. On Ubuntu 24.04, a one-shot service that worked says
 `Deactivated successfully` and `Finished`.
 
+The journal keeps fields with each line, and can pick lines by them:
+
+```bash
+sudo journalctl -t rsnapshot -n 3 --no-pager                              # the last 3 lines that rsnapshot wrote, from any unit
+journalctl -t rsnapshot --since -24h --no-pager -g 'with some warnings'   # only the lines of the last 24 hours that match
+journalctl --since -24h --no-pager -o verbose UNIT=rsnapshot-workstation@hourly.service JOB_TYPE=start | grep -oE 'JOB_RESULT=\S+' | sort | uniq -c   # how each start of the hourly copy ended
+```
+
+`-t` names the program that wrote the line, `-g` keeps the lines that match a
+pattern, `-o verbose` prints every field of each entry, and `-o short-iso`
+each line with its full date. `FIELD=value` keeps the entries that carry that
+value; with two different fields, an entry must carry both.
+
 **Your own services.** systemd also runs a manager for each user, with its
 units in `~/.config/systemd/user/`. The same commands take `--user`, and need
 no `sudo`:
 
 ```bash
 systemctl --user status run-queue@5080 --no-pager             # one of the queues of the long runs
+systemctl --user show gather-for-backup.service -p Result,ExecMainStatus   # Result=success and ExecMainStatus=0 after a run that worked
 systemctl --user daemon-reload                                # after a unit in ~/.config/systemd/user changed
 journalctl --user -u run-queue@5080 -n 20 --no-pager -o cat   # its last 20 messages, whole
 sudo loginctl enable-linger "$USER"                           # changes: your manager starts at boot, and stays after you log out
@@ -340,6 +457,11 @@ A name with `@`, such as `run-queue@5080`, is an instance of a template unit,
 **Careful:** the `kill` line stops whatever the queue is running without
 letting it save: the run resumes from its last checkpoint and loses the
 epochs since. It is for the long runs guide's tests of a power cut.
+
+**One at a time.** `flock` followed by a file and a command runs the command
+while it holds a lock on that file; another one started meanwhile waits its
+turn. The backups' template unit runs rsnapshot this way, so that two of its
+levels never run together.
 
 ## 6. Network
 
@@ -415,7 +537,12 @@ the machines it connects to
 ssh-keygen -t ed25519 -C "laptop"               # a new key pair in ~/.ssh, under that label; give it a passphrase
 ssh server                                      # a session on the service host, by its alias
 ssh -G server | awk '/^hostname /{print $2}'    # where the alias leads, without connecting
+ssh -i ~/.ssh/other_ed25519 server              # with that key, not the default one
+sudo ssh-keygen -t ed25519 -N '' -C rsnapshot@service-host -f /root/.ssh/rsnapshot_ed25519   # changes: a key without passphrase, in that file
 ```
+
+A key without a passphrase is for a job that runs alone, such as the service
+host's copies; the next paragraph keeps it to one task.
 
 **Aliases.** `~/.ssh/config` holds one `Host` block per alias: its `HostName`
 line says where the alias leads, and its `User` line as whom
@@ -437,6 +564,17 @@ address forgets the old entry.
 adds the public keys registered there to `~/.ssh/authorized_keys` on the
 machine where it runs. The same keys let a computer push to GitHub over SSH.
 
+**A key that can do one thing.** A line of `authorized_keys` can start with
+options. `restrict` takes away the terminal and the forwarding, and
+`command=` runs its command whatever the other side asks for. The service
+host's key for the backups comes with `restrict,command="/usr/bin/rrsync -ro
+…"`, so it can only read one folder with rsync
+([backups guide](guides/back-up-at-home.md), section 3):
+
+```bash
+ssh-keygen -l -f ~/.ssh/authorized_keys | cut -d' ' -f1,3-   # each key's size, label and type, without its fingerprint
+```
+
 **Careful:** a private key, the file without `.pub`, is a password. It never
 goes to a chat, a repository or another computer.
 
@@ -453,6 +591,19 @@ sudo docker compose ps                       # its state: Up … (healthy)
 sudo docker compose logs --tail 50           # its last 50 log lines
 sudo docker compose exec ntfy ntfy access    # runs a command inside the running container
 ```
+
+`exec -T` runs it without a terminal, so that its output can go through a pipe
+or into a variable, and `exec -e NAME=value` hands it a variable. In ntfy's
+container, `ntfy user add`, `ntfy access` with a user, a topic and `ro`, `wo`
+or `rw`, and `ntfy token add` and `list` say who reads and who publishes
+([ntfy guide](guides/install-ntfy.md), section 4):
+
+```bash
+T=$(sudo docker compose exec -T ntfy ntfy token add --label=service-host service-host 2>&1 | grep -oE 'tk_[a-z0-9]+')   # changes: a new token, kept in T and not printed
+```
+
+**Careful:** `ntfy token list` prints the tokens whole. Hide them with `sed`
+(section 3).
 
 These change what runs:
 
@@ -488,6 +639,9 @@ Read-only:
 git log --oneline -3                          # the last three commits
 git log -1 --format='%h %ad %s' --date=short  # the last one: its short hash, date and subject
 git status --short                            # what changed in your copy: M for modified, ?? for new
+git status --short --branch                   # the same, after the branch: [ahead 1] is a commit not pushed yet
+git -C ~/src/research-platform log --oneline -3   # -C: in that folder, without going into it
+git fsck                                      # checks that every object of the history is whole
 git diff --stat                               # how many lines changed, per file
 git remote get-url origin                     # where this clone pushes: git@… over SSH, https://… over HTTPS
 git ls-remote origin HEAD                     # GitHub's last commit, asked over that address
@@ -498,6 +652,7 @@ These change your copy, or GitHub:
 ```bash
 git clone https://github.com/asegura-dev/research-platform.git ~/src/research-platform   # a copy of the repository
 git pull                                      # brings what changed on GitHub
+git pull --ff-only                            # the same, only when your copy has no commits of its own; otherwise it stops
 git add -u                                    # takes every change to a file git already knows into the next commit
 git push                                      # sends your commits to GitHub
 ```
