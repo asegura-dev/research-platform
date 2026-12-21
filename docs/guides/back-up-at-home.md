@@ -74,7 +74,8 @@ the copy too. Four things need a copy on another machine:
 - **The service host's `/srv`,** where its containers keep their data
   ([Docker guide](install-docker.md)). Root packs it every night into a file
   that only your user can read, and the workstation pulls that file.
-- **The private note,** which stays in OneDrive.
+- **Your private note,** which this guide does not copy: keep it where you
+  choose, off both hosts.
 
 A copy away from home is described in ADR-016 and not used here.
 
@@ -115,7 +116,7 @@ Read-only commands come first.
 | What lives elsewhere on the workstation | Gathered every hour at :50 into `~/data/petct-kd/elsewhere/<name>/`, without virtual environments and caches, from a list in `~/.config/research-platform/` that stays out of the repository | The key keeps reading one folder (ADR-016). The script names no project, and the list names folders of one workstation | Section 7 |
 | How a gathering that fails is seen | `systemctl --user --failed` on the workstation; no email and no notice | A folder that goes missing loses nothing, since its last copy stays; a notice every hour until the list is fixed would be noise | Section 7 |
 | `/srv` | Packed by root every night, 7 nights kept, and pulled by the workstation with a key of its own that can only read those files | A copy on the service host's own disk dies with it, and a key that is not root's cannot read what only root can | This guide |
-| The private note | Stays in OneDrive | OneDrive already keeps a copy of it off both hosts | This guide |
+| Your private note | Not copied by this guide; kept where you choose, off both hosts | It holds what rebuilds both hosts, so its copy must not die with them | This guide |
 
 ## 1. What the copy holds
 

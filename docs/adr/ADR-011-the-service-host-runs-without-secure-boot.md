@@ -8,6 +8,10 @@ that host, the Secure Boot point of
 [ADR-008](ADR-008-a-service-host-comes-back-on-its-own.md); the rest of
 ADR-008 stands.
 
+On 2026-12-20: the host now keeps copies of a project's results, which can
+hold images (ADR-008's note of that date). Since the disk is not encrypted,
+Secure Boot would not protect them either. The rest of this record stands.
+
 ## Context
 
 ADR-008 kept Secure Boot on, with the 2023 Microsoft certificates applied,

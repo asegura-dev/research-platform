@@ -15,6 +15,18 @@ On 2026-10-31,
 private repositories and CI on GitHub, so the Forgejo, private repositories
 and CI logs named below will not be on the service host.
 
+On 2026-12-20, after a review of this record's trade-off: since 2026-12-04
+the service host keeps copies of a project's results
+([ADR-016](ADR-016-backups-stay-at-home-pulled-by-the-service-host.md)),
+which can hold images derived from its dataset, and since 2026-12-18 private
+notes and a repository with no remote. Data from a public dataset under an
+open license, as the first project's are
+([IDC guide](../guides/download-a-dataset-from-idc.md)), are not the
+sensitive data that *Revisit when* names, and private files are the kind
+that the trade-off already accepted. The disk stays unencrypted. A project
+whose data are not public opens this record again. The rest of this record
+stands.
+
 ## Context
 
 The mini PC runs unattended. After a power cut, a kernel update or a hang, it

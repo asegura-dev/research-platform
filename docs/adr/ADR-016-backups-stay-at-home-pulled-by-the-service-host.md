@@ -10,6 +10,20 @@ Supersedes in part
 heavy data no longer stays only on the workstation, because its results get
 a copy on the service host, and the backups have no copy away from home.
 
+On 2026-12-18, the copy began to hold more than results. Every hour, the
+workstation gathers into the project's data folder, under `elsewhere/`, the
+folders that its own configuration lists, such as a repository with no
+remote, and the key still reads one folder
+([backups guide](../guides/back-up-at-home.md), section 7).
+
+Corrected on 2026-12-20: the key reads the whole of the project's data
+folder, not only its results. `rrsync -ro` confines it to that one folder,
+and what the copy leaves out, such as the data that the project rebuilds,
+the service host's own rules leave out (backups guide, sections 3 and 4). On
+a stolen service host, the key reads that folder whole. The same day, the
+guide left the private note to its owner, to keep off both hosts. The rest
+of this record stands.
+
 ## Context
 
 - What can be neither downloaded again nor rebuilt from a repository: the
