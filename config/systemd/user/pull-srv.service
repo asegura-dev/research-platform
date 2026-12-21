@@ -1,0 +1,13 @@
+# Installed as ~/.config/systemd/user/pull-srv.service
+# (docs/guides/back-up-at-home.md). Pulls the service host's packs of /srv
+# into ~/backups/service-host/, a folder made once by hand, through the SSH
+# alias pull-srv, whose key the service host accepts only for rrsync -ro in
+# its folder of packs. Without --delete: a pack that the service host deletes
+# stays here, so a service host reinstalled with an empty folder cannot empty
+# this one.
+[Unit]
+Description=Pull the service host's packs of /srv
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rsync -a pull-srv: %h/backups/service-host/

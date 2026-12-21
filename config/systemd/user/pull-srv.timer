@@ -1,0 +1,13 @@
+# Installed as ~/.config/systemd/user/pull-srv.timer
+# (docs/guides/back-up-at-home.md). Every hour at :25, so the night's pack
+# arrives within the first hour that the workstation is on, and a pull that
+# fails is tried again an hour later. Not Persistent: right after a boot the
+# network may not be up yet, and the next :25 comes soon enough.
+[Unit]
+Description=Pull the service host's packs of /srv every hour
+
+[Timer]
+OnCalendar=*-*-* *:25:00
+
+[Install]
+WantedBy=timers.target
