@@ -1,0 +1,15 @@
+# Installed as /etc/systemd/system/pack-srv.timer
+# (docs/guides/back-up-at-home.md). Every night at 3:30, away from the reboot
+# at 4:00 that an update can ask for (Ubuntu Server guide, step 10): with
+# restart: unless-stopped, a service that a reboot finds stopped stays
+# stopped. A night missed while the service host was off is packed when it
+# starts again.
+[Unit]
+Description=Pack the service host's /srv every night
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

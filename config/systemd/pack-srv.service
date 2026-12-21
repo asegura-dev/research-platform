@@ -1,0 +1,12 @@
+# Installed as /etc/systemd/system/pack-srv.service
+# (docs/guides/back-up-at-home.md). Packs /srv into /var/backups/srv for the
+# workstation, with each running service stopped for the seconds that the
+# packing takes. After docker.service: a night packed at boot, missed while
+# the service host was off, waits for Docker.
+[Unit]
+Description=Pack the service host's /srv for the workstation
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/pack-srv
