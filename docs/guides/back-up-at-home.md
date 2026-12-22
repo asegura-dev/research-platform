@@ -6,8 +6,9 @@
 > emails you when a day passes without a copy, and every evening ntfy tells
 > your phone how the copies went. Folders that live elsewhere on the
 > workstation join the copy, gathered every hour into the results' folder.
-> The workstation pulls the service host's `/srv` every night. A restore is
-> tested by predicting with a restored checkpoint.
+> Root packs the service host's `/srv` every night, and the workstation pulls
+> the packs every hour and keeps them all. A restore is tested by predicting
+> with a restored checkpoint.
 
 > **Status:** being written with its first run, from 2026-11-30, on the
 > decision of
@@ -56,8 +57,14 @@
 > 07:50 the timer had gathered them 42 more times, all good. On that run the
 > service host's copy was first looked at before the top of the hour, when
 > `hourly.0` was still the copy of 14:00 and held no `elsewhere/`.
-> Sections 8 and 9, the service host's `/srv` and a restore, have not run
-> yet.
+> Section 8 ran on 2026-12-20 and 2026-12-21: `/srv` held only ntfy's folder,
+> 224 KB. The first pack, through its unit at 07:49, stopped ntfy for 0.36
+> seconds and held 17,789 bytes. The workstation's new key listed it, and was
+> refused when it tried to write, to leave the folder or to run a command;
+> its first pull, at 09:16, brought the same bytes, and from 11:25 to 15:25
+> its timer pulled five times, all good. On that run the first read-only
+> block also ran on the workstation, where `/srv` is empty, and changed
+> nothing. Section 9, a restore, has not run yet.
 
 [ADR-016](../adr/ADR-016-backups-stay-at-home-pulled-by-the-service-host.md)
 keeps the copy at home. A dying disk, a folder deleted by mistake or a
@@ -73,7 +80,8 @@ the copy too. Four things need a copy on another machine:
   into the results' folder, and they travel with the results.
 - **The service host's `/srv`,** where its containers keep their data
   ([Docker guide](install-docker.md)). Root packs it every night into a file
-  that only your user can read, and the workstation pulls that file.
+  that only your user can read, and the workstation pulls the packs every
+  hour.
 - **Your private note,** which this guide does not copy: keep it where you
   choose, off both hosts.
 
@@ -91,11 +99,60 @@ Read these first, since this guide builds on them:
   `/etc/research-platform`, and the service host's clone of this repository;
 - the [ntfy guide](install-ntfy.md), sections 1 to 6, for section 6: ntfy
   with its users, and the phone;
-- the [long-runs guide](operate-long-runs.md), section 4, for section 7:
-  lingering, so that the workstation's user units run without a session.
+- the [long-runs guide](operate-long-runs.md), section 4, for sections 7 and
+  8: lingering, so that the workstation's user units run without a session;
+- the [Docker guide](install-docker.md), section 7, for section 8: each
+  service in its own folder of `/srv`.
 
 Each section says which host its commands run on, and ends with a check.
 Read-only commands come first.
+
+## Where everything lives
+
+Each arrow goes the way the data goes, with what moves it, when, and its
+section. Solid arrows are copies; dotted ones are signals.
+
+```mermaid
+flowchart LR
+  subgraph WS [Workstation]
+    EL["Folders elsewhere,<br/>listed in gather.list"]
+    RF["The results' folder,<br/>with elsewhere/"]
+    BK["~/backups/service-host/<br/>every pack"]
+  end
+  subgraph SH [Service host]
+    CP["/var/backups/workstation/<br/>24 hourly, 7 daily, 4 weekly"]
+    SRV["/srv<br/>the containers' data"]
+    PK["/var/backups/srv/<br/>the newest 7 packs"]
+    NT["ntfy"]
+  end
+  HC["healthchecks.io, check backups:<br/>an email after a day<br/>without a good copy"]
+  PH["Phone"]
+  EL -->|"gather-for-backup, :50 (7)"| RF
+  RF -->|"rsnapshot pulls, :00 (4, 5)"| CP
+  CP -.->|"ping after a good copy (5)"| HC
+  CP -.->|"how the day's copies went, 21:10 (6)"| NT
+  NT -.-> PH
+  SRV -->|"pack-srv, 3:30 (8)"| PK
+  PK -->|"pull-srv pulls, :25 (8)"| BK
+```
+
+| Host | What | Where | Section |
+|---|---|---|---|
+| Workstation | The results, and the gathered folders in `elsewhere/` | The results' folder | 1, 7 |
+| Workstation | The line that lets rsnapshot's key read the results' folder | `~/.ssh/authorized_keys` | 3 |
+| Workstation | `gather-for-backup`, its two files, and its user units | `~/.local/bin/`, `~/.config/research-platform/`, `~/.config/systemd/user/` | 7 |
+| Workstation | The packs of the service host's `/srv`, every one | `~/backups/service-host/` | 8 |
+| Workstation | The key and the alias that pull them, and the pull's user units | `~/.ssh/pull-srv_ed25519`, `~/.ssh/config`, `~/.config/systemd/user/` | 8 |
+| Service host | The copies of the results, which only root opens | `/var/backups/workstation/` | 4, 5 |
+| Service host | rsnapshot's key | `/root/.ssh/rsnapshot_ed25519` | 3 |
+| Service host | rsnapshot's configuration and rules | `/etc/rsnapshot-workstation.conf`, `/etc/rsnapshot-workstation.exclude` | 4 |
+| Service host | The ping's URL and ntfy's token, which only root reads | `/etc/research-platform/backups.env`, `/etc/research-platform/ntfy.env` | 5, 6 |
+| Service host | `notify`; the notice's script and `pack-srv` | `/usr/local/bin/`; `/usr/local/sbin/` | 6, 8 |
+| Service host | The units of the copies, the notice and the packs | `/etc/systemd/system/` | 5, 6, 8 |
+| Service host | The containers' data, ntfy's among them | `/srv` | 8 |
+| Service host | The packs of `/srv`, the newest 7 | `/var/backups/srv/` | 8 |
+| Service host | The line that lets the pull's key read the packs | `~/.ssh/authorized_keys` | 8 |
+| Elsewhere | The check `backups`, and the phone subscribed to the topic `backups` | healthchecks.io, ntfy's app | 5, 6 |
 
 ## Decisions this guide depends on
 
@@ -115,7 +172,10 @@ Read-only commands come first.
 | Who publishes the notice | ntfy's user `service-host`, which may only publish to `backups`, through a token that only root on the service host reads | The service host's token reads no topic and cannot publish to `runs`, and removing it leaves the workstation's alone | Section 6, [ADR-014](../adr/ADR-014-ntfy-stays-inside-the-tailnet-and-answers-only-its-users.md) |
 | What lives elsewhere on the workstation | Gathered every hour at :50 into `~/data/petct-kd/elsewhere/<name>/`, without virtual environments and caches, from a list in `~/.config/research-platform/` that stays out of the repository | The key keeps reading one folder (ADR-016). The script names no project, and the list names folders of one workstation | Section 7 |
 | How a gathering that fails is seen | `systemctl --user --failed` on the workstation; no email and no notice | A folder that goes missing loses nothing, since its last copy stays; a notice every hour until the list is fixed would be noise | Section 7 |
-| `/srv` | Packed by root every night, 7 nights kept, and pulled by the workstation with a key of its own that can only read those files | A copy on the service host's own disk dies with it, and a key that is not root's cannot read what only root can | This guide |
+| How `/srv` is packed | By root, every night at 3:30: each service running in `/srv` stops for the seconds that `tar` takes, and starts again; a service stopped on purpose stays stopped. The newest 7 packs stay in `/var/backups/srv` | ntfy writes its SQLite files in place while it runs, and a file copied in the middle of a write can come out broken. Stopping works for any service that comes later, whatever its database, and installs nothing; SQLite's own copy would need `sqlite3`, which neither the service host nor ntfy's container has. 3:30 stays away from the 4:00 reboot | Section 8 |
+| Who reads a pack | Your user alone, the owner of `/var/backups/srv`: mode 600, in a folder with mode 700 | ntfy's `user.db` holds its users and tokens. Root packs, and a key that is not root's can then pull | Section 8 |
+| How the packs reach the workstation | Pulled every hour at :25 into `~/backups/service-host/`, through the SSH alias `pull-srv`, whose key the service host accepts only for `rrsync -ro` in `/var/backups/srv`. None is deleted | A copy on the service host's own disk dies with it. The workstation is often off at 3:30, so the pack arrives within its first hour on. Without `--delete`, a service host reinstalled with an empty folder of packs cannot empty the workstation's | Section 8 |
+| How a pack or a pull that fails is seen | `systemctl --failed` on the service host, `systemctl --user --failed` on the workstation; no email and no notice | The packs already made stay on both hosts, and the next night or hour tries again | Section 8 |
 | Your private note | Not copied by this guide; kept where you choose, off both hosts | It holds what rebuilds both hosts, so its copy must not die with them | This guide |
 
 ## 1. What the copy holds
@@ -1033,6 +1093,302 @@ On 2026-12-18 the service host's copy of 15:00 held the seven folders, with
 that the copy keeps (section 4's `--numeric-ids`), with your name when your
 user on the service host has the same number.
 
+## 8. Pack /srv every night and pull it to the workstation
+
+The service host keeps its containers' data in `/srv`, one folder per service
+([Docker guide](install-docker.md), section 7). For ntfy that is two SQLite
+files: `user.db`, with its users, their access and their tokens, and
+`cache.db`, with the last 48 hours of messages. A copy on the service host's
+own disk would die with it, so the copy has two halves:
+
+- **On the service host,** every night at 3:30, root stops each service that
+  runs in `/srv`, packs the whole folder into one file, and starts them again.
+  The packs go to `/var/backups/srv`, which only your user opens, and the
+  newest 7 stay.
+- **On the workstation,** every hour at :25, your user pulls the packs into
+  `~/backups/service-host/`, with a key of its own that the service host
+  accepts only to read that folder. The workstation deletes none.
+
+On the service host, read-only:
+
+```bash
+sudo -v
+sudo ls -la /srv /srv/ntfy /srv/ntfy/data   # each service's folder, and what ntfy keeps
+sudo du -sh /srv/*                          # what each service weighs
+df -h /srv /var/backups                     # the space left where the packs will live
+```
+
+On 2026-12-20, `/srv` held only `ntfy`, 224K: its `compose.yaml`, its
+`server.yml`, and `data/`, which only root opens, with `cache.db` and
+`user.db`. Both had changed minutes before, while ntfy ran, and no `-wal`
+file sat beside them: ntfy writes its databases in place. A database copied in
+the middle of a write can come out with part of the old and part of the new,
+broken. So the packing stops the services for the seconds that it takes.
+
+The script, `pack-srv`, runs as root from its service:
+
+- **A service is a folder of `/srv` with a `compose.yaml`.** The script asks
+  Docker which of them are running; only those stop, and start again. A
+  service stopped on purpose stays stopped.
+- **The pause lasts as long as `tar`.** The services start again even when
+  `tar` fails or the script is stopped halfway. A notice sent to ntfy in those
+  seconds does not arrive.
+- **The pack is written beside the folder,** as `/var/backups/.pack-srv.…`, and
+  moved into it whole, so a pull never takes half a pack. It is named after
+  the day, `srv-<yyyy-mm-dd>.tar.gz`; a second pack on the same day replaces
+  the first.
+- **A pack belongs to the folder's owner,** your user, with mode 600:
+  `user.db` holds ntfy's tokens. Inside the pack, each file keeps its own
+  owner and mode, and its path starts at `srv/`.
+- **The newest 7 stay;** the older ones are deleted once the new one is in
+  place.
+- **`--dry-run`** says what it would stop, pack and delete, and touches
+  nothing.
+
+In the clone, as in section 6. This brings the files, creates the folder of
+packs for your user alone, and installs the script and its units, owned by
+root; the timer stays off:
+
+```bash
+cd ~/src/research-platform
+git pull --ff-only
+sudo -v
+sudo install -d -m 700 -o "$USER" -g "$(id -gn)" /var/backups/srv
+sudo install -m 755 scripts/pack-srv.sh /usr/local/sbin/pack-srv
+sudo install -m 644 config/systemd/pack-srv.service config/systemd/pack-srv.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+```
+
+Read-only:
+
+```bash
+ls -ld /var/backups/srv                                         # drwx------, your user
+ls -l /usr/local/sbin/pack-srv /etc/systemd/system/pack-srv.*   # root root: the script -rwxr-xr-x, the two units -rw-r--r--
+systemctl is-enabled pack-srv.timer                             # disabled
+sudo pack-srv --dry-run                                         # what it would stop, pack and delete
+```
+
+On 2026-12-21 the dry run printed:
+
+```text
+would stop, and start again: ntfy
+would pack /srv (228K) into /var/backups/srv/srv-2026-12-21.tar.gz, for <user>
+would delete: nothing
+```
+
+`du` measures `/srv` itself here, so it counts 4K more than the day before.
+
+Then one pack through the unit, as the timer will make it. This stops ntfy
+for a moment, and writes the first pack:
+
+```bash
+sudo systemctl start pack-srv.service
+```
+
+Read-only:
+
+```bash
+systemctl show -p Result,ExecMainStatus pack-srv.service   # Result=success, ExecMainStatus=0
+journalctl -u pack-srv.service -n 20 --no-pager -o cat     # Container ntfy Stopping, Stopped, Starting, Started, and pack-srv: packed /srv into …
+ls -l /var/backups/srv                                     # srv-<today>.tar.gz, -rw------- and yours
+ls -A /var/backups | grep pack-srv || echo "no temporary file"
+tar -tzvf /var/backups/srv/srv-$(date +%F).tar.gz          # srv/ and what it holds, each with its owner and size
+cd /srv/ntfy && sudo docker compose ps                     # Up a few seconds (healthy)
+curl -s http://127.0.0.1:2586/v1/health; echo             # {"healthy":true}
+```
+
+`tar -tzvf` lists the pack and takes nothing out of it, and needs no `sudo`:
+the pack is yours. On 2026-12-21 at 07:49 the unit ran in half a second. The
+pack held 17,789 bytes and seven entries: `srv/`, `srv/ntfy/` with
+`compose.yaml`, `server.yml` and `data/`, and in it `cache.db` and `user.db`,
+all root's as on the disk. `journalctl -u pack-srv.service -o short-precise`
+shows the times to the microsecond: ntfy stopped at 07:49:53.090 and started
+at 07:49:53.448, a pause of 0.36 seconds, and it was healthy again five
+seconds later.
+
+Then the timer. This makes it start with the service host at every boot, and
+starts it now; it packs nothing until 3:30:
+
+```bash
+sudo systemctl enable --now pack-srv.timer
+systemctl list-timers --full pack-srv.timer --no-pager   # NEXT at the next 03:30; LAST at -
+```
+
+`LAST` stays at `-` until 3:30: a pack made by hand is not the timer's.
+
+Now the workstation's half. Its key has no passphrase, because the pulls run
+with nobody there to type one. The service host accepts it through one line in
+your user's `~/.ssh/authorized_keys`, with the same two locks as section 3's:
+`command="/usr/bin/rrsync -ro /var/backups/srv"`, which lets it only read that
+folder, and `restrict`. On the workstation, an alias named `pull-srv` in
+`~/.ssh/config` holds the service host's address, the key and two options:
+
+- `IdentitiesOnly yes`: SSH offers only this key. Without it, SSH would
+  offer first the keys that your agent holds, such as your own, which opens a
+  full session on the service host.
+- `BatchMode yes`: SSH never asks for anything, such as a passphrase or a new
+  fingerprint. A question with nobody there would wait; this way the pull
+  fails, and the journal says why.
+
+The unit names only `pull-srv`, so it names no host.
+
+On the service host, read-only:
+
+```bash
+command -v rrsync                                            # /usr/bin/rrsync, from the rsync package
+ssh-keygen -l -f ~/.ssh/authorized_keys | cut -d' ' -f1,3-   # the keys that log in today, one per line
+stat -c '%a' ~/.ssh/authorized_keys                          # 600
+[ -z "$(tail -c 1 ~/.ssh/authorized_keys)" ] && echo "ends with a newline"
+```
+
+On the workstation, read-only:
+
+```bash
+ls -ld ~/backups 2>/dev/null || echo "no ~/backups yet"
+ls ~/.ssh/pull-srv_ed25519* 2>/dev/null || echo "no pull-srv key yet"
+grep -cE '^\s*Host\s+pull-srv\b' ~/.ssh/config     # 0: no alias pull-srv yet
+```
+
+Nothing that the next blocks create should exist yet. The rest of this
+section runs on the workstation, in a terminal of its own: the lines that
+reach the service host carry `ssh server` in them.
+
+First the key. This creates two files: the private key, which only you can
+read, and its public half:
+
+```bash
+ssh-keygen -t ed25519 -N '' -C pull-srv@workstation -f ~/.ssh/pull-srv_ed25519
+ls -l ~/.ssh/pull-srv_ed25519*    # the key -rw-------, its .pub -rw-r--r--
+```
+
+Then its line on the service host. This changes the service host's
+`authorized_keys`, after keeping a copy of it beside it:
+
+```bash
+ssh server 'cp -p ~/.ssh/authorized_keys ~/.ssh/authorized_keys.before-pull-srv'
+{ printf 'restrict,command="/usr/bin/rrsync -ro /var/backups/srv" '; cat ~/.ssh/pull-srv_ed25519.pub; } | ssh server 'cat >> ~/.ssh/authorized_keys'
+ssh server 'tail -n 1 ~/.ssh/authorized_keys | cut -d" " -f1-4,6'   # restrict,command="/usr/bin/rrsync -ro /var/backups/srv" ssh-ed25519 pull-srv@workstation
+```
+
+**Careful:** `>>` adds the line at the end. A single `>` would replace the
+file, and the keys of your computers with it.
+
+Then the alias. This adds a block at the end of `~/.ssh/config`, after
+keeping a copy. It takes the address and the user from the alias `server`
+([Ubuntu Server guide](install-ubuntu-server.md), step 12b), so you type
+neither:
+
+```bash
+cp -p ~/.ssh/config ~/.ssh/config.before-pull-srv
+H=$(ssh -G server | awk '$1 == "hostname" {print $2}')
+U=$(ssh -G server | awk '$1 == "user" {print $2}')
+if [ -n "$H" ] && [ -n "$U" ]; then
+  printf '\nHost pull-srv\n    HostName %s\n    User %s\n    IdentityFile ~/.ssh/pull-srv_ed25519\n    IdentitiesOnly yes\n    BatchMode yes\n' "$H" "$U" >> ~/.ssh/config
+else
+  echo "H or U is empty: nothing written"
+fi
+```
+
+`ssh -G` prints the options that SSH would use for a name, after reading
+`~/.ssh/config`, and connects to nothing. Read-only:
+
+```bash
+ssh -G pull-srv | grep -E '^(identityfile|identitiesonly|batchmode) '   # the new key, yes, yes
+[ "$(ssh -G pull-srv | awk '$1 == "hostname" {print $2}')" = "$H" ] && echo "same host as server"
+```
+
+Since `pull-srv` goes to the same address as `server`, the workstation
+already knows the service host's fingerprint, and the first pull asks
+nothing.
+
+Then try the key. One try must work, and three must fail:
+
+```bash
+rsync --list-only pull-srv:                              # 1. reading: the folder as ., and the packs
+rsync --dry-run /etc/hostname pull-srv: ; echo "rc=$?"   # 2. writing: rrsync error: sending to read-only server is not allowed, rc=12
+rsync --list-only pull-srv:../ ; echo "rc=$?"            # 3. leaving the folder: rrsync error: do not use .. in arg, rc=12
+ssh pull-srv true; echo "rc=$?"                          # 4. another command: rrsync error: SSH_ORIGINAL_COMMAND does not run rsync, rc=1
+```
+
+On 2026-12-21 at 08:40 the first try listed the pack, and the other three were
+refused as their comments say.
+
+Then the folder and the units. rsync creates only the last folder of where it
+copies to, so `install -d` creates `~/backups` with `service-host` in it, both
+for you alone: the packs hold ntfy's tokens. This also installs the two units,
+and pulls once; the timer stays off:
+
+```bash
+cd ~/src/research-platform
+install -d -m 700 ~/backups ~/backups/service-host
+install -m 644 config/systemd/user/pull-srv.service config/systemd/user/pull-srv.timer ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user start pull-srv.service
+```
+
+Read-only:
+
+```bash
+systemctl --user show -p Result,ExecMainStatus pull-srv.service   # Result=success, ExecMainStatus=0
+ls -ld ~/backups ~/backups/service-host                           # drwx------, both
+ls -l ~/backups/service-host                                      # the packs, -rw-------, with the service host's sizes and dates
+cd ~/backups/service-host && sha256sum srv-*.tar.gz               # one sum per pack
+ssh server 'cd /var/backups/srv && sha256sum srv-*.tar.gz'        # the same sum for each pack that both hosts hold
+```
+
+`rsync -a` keeps each pack's date, and the folder's: `service-host/` shows the
+time of the service host's last pack. On 2026-12-21 at 09:16 the pull took two
+seconds, and the pack had the same sum on both hosts.
+
+Last, the timer. This makes it start at every boot, and starts it now; it
+pulls nothing until the next :25:
+
+```bash
+systemctl --user enable --now pull-srv.timer
+```
+
+`enable` prints `Created symlink …/timers.target.wants/pull-srv.timer → …`.
+From then on:
+
+- **Every hour at :25** the workstation pulls, so a pack made at 3:30 arrives
+  within the first hour that it is on. The timer has no `Persistent=`: right
+  after a boot the network may not be up yet, and the next :25 comes soon
+  enough. A pull with nothing new takes two to four seconds.
+- **The workstation keeps every pack.** The service host deletes its oldest
+  past 7; the workstation's unit has no `--delete`, so a service host
+  reinstalled with an empty folder of packs cannot empty
+  `~/backups/service-host/`. At 18 KB a pack, a year takes under 7 MB; old
+  packs leave it only when you delete them.
+- **A pack or a pull that fails** shows in `systemctl --failed` on the service
+  host, or `systemctl --user --failed` on the workstation, and its journal
+  says why. Nothing else says so: the check `backups` and the notice watch the
+  copies of the results. The packs already made stay on both hosts, and the
+  next night or hour tries again.
+- **A power cut in the seconds of the pause** would leave a service stopped
+  after the service host starts again: `restart: unless-stopped` does not
+  start a container that was stopped by hand. 3:30 keeps the pause away from
+  the 4:00 reboot that an update can ask for (section 5).
+- **An update to the script or its units** comes with this repository: on the
+  service host, `git pull --ff-only` in the clone, this section's two
+  `install` lines for the script and its units, and `daemon-reload`; on the
+  workstation, the `install` line for the units and
+  `systemctl --user daemon-reload`.
+- **A restore of a pack** has not been tried.
+
+**Check:** on the workstation,
+
+```bash
+systemctl --user list-timers --full pull-srv.timer --no-pager   # NEXT at the next :25; LAST at the last :25
+ls -l ~/backups/service-host                                    # a pack for each night since the first
+```
+
+Then on the service host, the morning after the first night:
+
+```bash
+systemctl list-timers --full pack-srv.timer --no-pager   # LAST at 03:30 today
+ls -l /var/backups/srv                                   # a pack for each night, 7 at most
+```
+
 ## If something goes wrong
 
 Find what you see and do what the last column says. If that does not fix it,
@@ -1057,6 +1413,12 @@ stop there and write down what you saw.
 | 7 | `gather-for-backup: bad or repeated name: …` | The line's name breaks the rule in section 7, another line uses it, or the line has no tab, as when a placeholder or spaces went in. `cat -A ~/.config/research-platform/gather.list` shows each tab as `^I`: write the line again |
 | 7 | `Unit gather-for-backup.service not found.` | The command ran on the service host: the script and its units live on the workstation |
 | 7 | On the service host, `ls: cannot access '/var/backups/workstation/hourly.0/petct-kd/elsewhere': No such file or directory` | `hourly.0` is the copy of the last top of the hour, made before the first gathering. Wait for the next copy, a few minutes past the hour, and look again |
+| 8 | `ls: cannot access '/srv/ntfy': No such file or directory`, and `du: cannot access '/srv/*'` | The block ran on the workstation, where `/srv` is empty: the services live on the service host. Nothing changed; log in to the service host and run it there |
+| 8 | `systemctl --failed` lists `pack-srv.service`, and its journal says `pack-srv: could not start ntfy again` | The pack was written, but ntfy stayed stopped. In `/srv/ntfy`, `sudo docker compose start` starts it, and `sudo docker compose logs --tail 50` shows why it did not |
+| 8 | After a power cut, no notice reaches the phone, and in `/srv/ntfy`, `sudo docker compose ps` lists nothing | The power went while `pack-srv` had ntfy stopped, and Docker leaves a container stopped by hand as it was. `sudo docker compose start` in `/srv/ntfy` starts it |
+| 8 | `rsync: [Receiver] mkdir "…/backups/service-host" failed: No such file or directory (2)`, on the workstation | `~/backups` is missing, and rsync creates only the last folder of where it copies to. Run section 8's `install -d -m 700 ~/backups ~/backups/service-host` |
+| 8 | The pull's journal says `Host key verification failed.` | The workstation does not know the service host's fingerprint at the address in `pull-srv`, or it changed, as after a reinstall, and `BatchMode` lets SSH ask nothing. `ssh server` once shows what SSH says; compare the fingerprint with your note. The next :25 pulls |
+| 8 | `Permission denied (publickey).` from a pull or a try | The service host does not accept the key: its line in `authorized_keys` is missing or broken. `ssh server 'grep -c pull-srv@workstation ~/.ssh/authorized_keys'` prints 1 when it is there; with 0, add it again as section 8 does |
 
 ## References
 
@@ -1131,3 +1493,24 @@ stop there and write down what you saw.
 - healthchecks.io's source, where a ping resumes a paused check unless it has
   `manual_resume` (`Check.ping` in `hc/api/models.py`):
   https://github.com/healthchecks/healthchecks/blob/master/hc/api/models.py
+- SQLite, *How To Corrupt An SQLite Database File*, section 1.2, *Backup or
+  restore while a transaction is active*: a copy made in the middle of a
+  transaction can hold some old and some new content:
+  https://www.sqlite.org/howtocorrupt.html
+- Docker, *Start containers automatically*: `unless-stopped` does not restart
+  a container that was stopped, even when the daemon starts again:
+  https://docs.docker.com/engine/containers/start-containers-automatically/
+- Docker Compose, `docker compose ps` (`-q` prints only the containers' IDs,
+  `--status` keeps those in one state):
+  https://docs.docker.com/reference/cli/docker/compose/ps/
+- GNU tar 1.35, from Ubuntu 24.04, `tar(1)`: `-C` changes to a folder before
+  packing, so the names in the pack start there; a pack keeps each file's
+  owner and mode, and `-tv` lists them without taking anything out.
+- OpenSSH 9.6, from Ubuntu 24.04: `ssh_config(5)` (`IdentitiesOnly`, which
+  offers only the configured keys, even when an agent holds more;
+  `BatchMode`, which disables every question) and `ssh(1)` (`-G` prints the
+  options for a name after reading the configuration, and connects to
+  nothing).
+- rsync 3.2.8, from Ubuntu 24.04's package: without `--mkpath`, it creates
+  only the last folder of the destination, and ends with `mkdir … failed` and
+  code 11 when the one above it is missing (seen on 2026-12-21).
