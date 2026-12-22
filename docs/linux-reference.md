@@ -9,7 +9,8 @@
 > Revised on 2026-11-24 with the user services of the long runs guide, on
 > 2026-11-26 with the commands of that guide's first run, and on 2026-11-27
 > with those of its rehearsal. Revised on 2026-12-20 with the commands of the
-> backups guide, sections 1 to 7.
+> backups guide, sections 1 to 7, and on 2026-12-22 with those of its
+> section 8.
 
 The examples use the names of the platform's design, such as `server` for the
 service host's SSH alias and `/srv/ntfy` for ntfy's folder, never an
@@ -100,6 +101,14 @@ heredoc.
 **Parentheses** run their commands in a copy of the shell: a setting made
 inside, such as `umask` (section 2), ends with them.
 
+**Braces**, `{ …; }`, group commands in the shell itself, so that what they
+print goes through one pipe, one after the other. They need a space after
+`{` and a `;` before `}`:
+
+```bash
+{ printf 'restrict,command="/usr/bin/rrsync -ro /var/backups/srv" '; cat ~/.ssh/pull-srv_ed25519.pub; } | ssh server 'cat >> ~/.ssh/authorized_keys'   # changes: the options and the key, as one line at the end of the server's file
+```
+
 **Loops and waits.** `for` runs its commands once for each item, and `until`
 runs them again and again until its condition succeeds. `[ -e FILE ]`
 succeeds when the file exists, and `sleep` waits: `sleep 60` a minute,
@@ -118,6 +127,7 @@ printf '%s\t%s\n' lab '~/lab'                  # lab, a tab, and ~/lab as it is:
 echo "${#T}"                                   # how many characters T holds, not what: 32 for an ntfy token
 unset T                                        # forgets T, without closing the terminal
 [ -z "$(tail -c 1 FILE)" ] && echo "ends with a newline"   # -z succeeds when the text is empty
+[ -n "$H" ] && echo "H holds something"        # -n succeeds when the text is not empty
 sudo env XDG_CONFIG_HOME=/etc notify "Test."   # runs notify with that variable set, for this command alone
 ```
 
@@ -125,6 +135,14 @@ sudo env XDG_CONFIG_HOME=/etc notify "Test."   # runs notify with that variable 
 format, `%s` for each one, `\t` a tab and `\n` the end of a line, and adds
 nothing else. `$( )` drops the newlines at the end of what it keeps, so the
 last character of a file that ends with one comes out empty.
+
+`if` runs the commands after `then` when its condition succeeds, and those
+after `else` when it fails; `fi` ends it. The backups guide writes an alias
+only when both values it needs came out:
+
+```bash
+if [ -n "$H" ] && [ -n "$U" ]; then echo "both set"; else echo "H or U is empty: nothing written"; fi
+```
 
 **Finding a program.** `command -v` prints where a program is, or nothing when
 it is not installed:
@@ -194,7 +212,11 @@ looser:
 sudo install -d -m 700 /srv/ntfy/data                                           # a folder that only root enters
 sudo install -m 644 config/ntfy/compose.yaml config/ntfy/server.yml /srv/ntfy/  # two files that everyone reads
 install -m 755 ~/src/research-platform/scripts/notify.sh ~/.local/bin/notify    # a program, for you
+sudo install -d -m 700 -o "$USER" -g "$(id -gn)" /var/backups/srv               # a folder under /var that is yours, and only you enter
 ```
+
+`-o` and `-g` give what `install` creates an owner and a group, and `id -gn`
+prints the name of your own group.
 
 **Careful:** these commands change the machine, and `install` replaces a file
 that is already there.
@@ -246,6 +268,7 @@ find ~/data/petct-kd/elsewhere -mindepth 1 | wc -l         # how many files and 
 find ~/data/petct-kd/converted -mindepth 2 -type d         # the folders two levels or more below it
 find ~/data/petct-kd/nnunet/raw -type f -links +1 | wc -l  # files with more than one name
 ls -la ~/.ssh                                              # -a: also the names that start with a dot
+ls -A /var/backups | grep pack-srv || echo "no temporary file"   # -A: the same, without . and ..
 ls -ld /var/backups/workstation                            # -d: the folder itself, not what it holds
 ```
 
@@ -263,7 +286,12 @@ little more than one, and `find -links +1` lists such files.
 
 **Careful:** `cp` and `mv` replace a file of the same name without asking, and
 `rm` deletes without a trash bin. Before any of them, look with `ls`, and keep
-a copy of what cannot be made again.
+a copy of what cannot be made again. `cp -p` gives the copy the original's
+permissions and date:
+
+```bash
+cp -p ~/.ssh/config ~/.ssh/config.before-pull-srv   # changes: a copy to go back to, made before editing the file
+```
 
 **Copying folders: rsync.** `rsync -a` copies a folder with its permissions,
 owners and dates, and the next time sends only what changed. A `/` at the end
@@ -274,6 +302,7 @@ rsync -a --dry-run --itemize-changes ~/notes/ /tmp/notes-copy/        # one line
 rsync -a --delete --exclude=.venv/ ~/notes/ /tmp/notes-copy/          # changes: the copy matches the folder, without its .venv
 rsync -a --dry-run --stats ~/notes/ /tmp/notes-copy/ | grep -E '^(Number of files|Total file size)'   # how many files and bytes it would copy
 sudo rsync -e "ssh -i /root/.ssh/rsnapshot_ed25519" --list-only "$WS:/"   # over SSH, with that key: what the workstation lets it see, WS being its user@name
+rsync --list-only pull-srv:                                           # over an SSH alias with a key of its own (section 7): the packs that key may read
 ```
 
 | Option | Does |
@@ -287,7 +316,11 @@ sudo rsync -e "ssh -i /root/.ssh/rsnapshot_ed25519" --list-only "$WS:/"   # over
 | `--list-only` | Lists, and copies nothing |
 
 It ends with 0 when it worked, 23 when some files could not be copied, and 24
-when some vanished while it copied.
+when some vanished while it copied. It ends with 12 when the other side
+stopped it, as rrsync does when it refuses (section 7), and with 11 when it
+could not write: it creates the last folder of where it copies to, but not
+the ones above it, so a missing `~/backups` makes a copy into
+`~/backups/service-host/` fail with `mkdir … failed`.
 
 **Careful:** `--delete` deletes files in the copy. Run it with `--dry-run`
 first, and never point it at a folder that holds anything else.
@@ -303,6 +336,19 @@ sudo rsnapshot -c /etc/rsnapshot-workstation.conf -t hourly    # prints the comm
 sudo rsnapshot -c /etc/rsnapshot-workstation.conf hourly       # changes: makes a copy now, as hourly.0
 ```
 
+**Packing: tar.** `tar` packs a folder into one file, and lists what such a
+file holds. `-c` creates, `-t` lists, `-z` compresses with gzip, `-v` prints
+each entry with its owner, size and date, and `-f` names the file; `-C` works
+from that folder, so that the names inside start there. The packs of `/srv`
+are made with `tar -C / -czf`, so they hold `srv/` and what is below it
+([backups guide](guides/back-up-at-home.md), section 8):
+
+```bash
+tar -tzvf /var/backups/srv/srv-$(date +%F).tar.gz   # today's pack: srv/ and what it holds, each with its owner and size
+```
+
+`$(date +%F)` puts today's date in the name, as `2026-12-22`.
+
 ## 3. Text
 
 Most commands print text, and these tools cut it down to what matters:
@@ -310,7 +356,7 @@ Most commands print text, and these tools cut it down to what matters:
 | Tool | What it does | Example |
 |---|---|---|
 | `grep` | Keeps the lines that match | `sudo ss -ltnp \| grep 2586` |
-| `grep -E` | Matches extended patterns: `a\|b`, `[123]`, `+` | `grep -E ':808[123]'` |
+| `grep -E` | Matches extended patterns: `a\|b`, `[123]`, `+`; `\s` is a space or a tab, and `\b` the edge of a word | `grep -E ':808[123]'`; `grep -cE '^\s*Host\s+pull-srv\b' ~/.ssh/config` counts an alias's blocks |
 | `grep -v`, `-i`, `-c`, `-o` | The lines that do not match; ignoring case; how many; only the match | `grep -c OK` |
 | `sed -n 's/^NAME=//p'` | Prints the value after `NAME=` | How the scripts read their files |
 | `sed -E 's/old/new/'` | Replaces text | `sed -E 's/tk_[a-z0-9]+/tk_…/'` hides a token |
@@ -321,7 +367,7 @@ Most commands print text, and these tools cut it down to what matters:
 | `head -n 1`, `tail -n 20`, `tail -n +2`, `tail -c 1` | The first line; the last 20; from the second one on; the last character | `tail -n +2` skips a header |
 | `tail -f` | Keeps printing a file's new lines as they come, until Ctrl+C | `tail -f ~/.local/state/research-platform/runs/spleen-q1/output.log` follows a run's output |
 | `python3 -m json.tool` | Prints a JSON file one field per line | `python3 -m json.tool platform.json \| grep event` lists a run's events |
-| `cut -f1`, `cut -d' ' -f1,3` | The first column of a tab-separated file; the first and third, separated by spaces | `cut -d' ' -f1,3 key.pub` prints a public key's type and label, without the key |
+| `cut -f1`, `cut -d' ' -f1,3` | The first column of a tab-separated file; the first and third, separated by spaces; `-f3-`, from the third to the last | `cut -d' ' -f1,3 key.pub` prints a public key's type and label, without the key |
 | `sort -u`, `sort -h` | Sorts, without repeats; sorts sizes such as 12M and 1.6G | |
 | `uniq -c` | Counts each run of equal lines; after `sort`, each distinct line | `sort \| uniq -c` prints `18 JOB_RESULT=done` |
 | `wc -l` | Counts lines | |
@@ -432,8 +478,10 @@ journalctl --since -24h --no-pager -o verbose UNIT=rsnapshot-workstation@hourly.
 ```
 
 `-t` names the program that wrote the line, `-g` keeps the lines that match a
-pattern, `-o verbose` prints every field of each entry, and `-o short-iso`
-each line with its full date. `FIELD=value` keeps the entries that carry that
+pattern, `-o verbose` prints every field of each entry, `-o short-iso`
+each line with its full date, and `-o short-precise` each line with its time
+to the microsecond, which measures how long ntfy stood stopped while its
+folder was packed. `FIELD=value` keeps the entries that carry that
 value; with two different fields, an entry must carry both.
 
 **Your own services.** systemd also runs a manager for each user, with its
@@ -536,17 +584,31 @@ the machines it connects to
 ```bash
 ssh-keygen -t ed25519 -C "laptop"               # a new key pair in ~/.ssh, under that label; give it a passphrase
 ssh server                                      # a session on the service host, by its alias
+ssh server 'tail -n 1 ~/.ssh/authorized_keys'   # runs one command there and comes back: the last line of the server's file
 ssh -G server | awk '/^hostname /{print $2}'    # where the alias leads, without connecting
 ssh -i ~/.ssh/other_ed25519 server              # with that key, not the default one
 sudo ssh-keygen -t ed25519 -N '' -C rsnapshot@service-host -f /root/.ssh/rsnapshot_ed25519   # changes: a key without passphrase, in that file
 ```
+
+Between single quotes, a command reaches the other machine as it is, and `~`
+there is the home folder of the user you log in as.
 
 A key without a passphrase is for a job that runs alone, such as the service
 host's copies; the next paragraph keeps it to one task.
 
 **Aliases.** `~/.ssh/config` holds one `Host` block per alias: its `HostName`
 line says where the alias leads, and its `User` line as whom
-([Tailscale guide](guides/install-tailscale.md), section 6).
+([Tailscale guide](guides/install-tailscale.md), section 6). `IdentityFile`
+names the key the alias uses; `IdentitiesOnly yes` makes SSH offer only that
+key, not the others it has; and `BatchMode yes` lets it ask nothing, so that
+a job that runs alone fails at once instead of waiting for an answer. The
+backups' alias `pull-srv` has all three
+([backups guide](guides/back-up-at-home.md), section 8). `ssh -G` prints every
+option that an alias ends up with, in lowercase:
+
+```bash
+ssh -G pull-srv | grep -E '^(identityfile|identitiesonly|batchmode) '   # the alias's key, yes and yes
+```
 
 **Host fingerprints.** The first connection to a machine shows its key's
 fingerprint. Before answering `yes`, compare it with the one that the machine
@@ -569,10 +631,13 @@ options. `restrict` takes away the terminal and the forwarding, and
 `command=` runs its command whatever the other side asks for. The service
 host's key for the backups comes with `restrict,command="/usr/bin/rrsync -ro
 …"`, so it can only read one folder with rsync
-([backups guide](guides/back-up-at-home.md), section 3):
+([backups guide](guides/back-up-at-home.md), section 3), and the
+workstation's key for the packs of `/srv` comes with `rrsync -ro
+/var/backups/srv` (the same guide, section 8):
 
 ```bash
 ssh-keygen -l -f ~/.ssh/authorized_keys | cut -d' ' -f1,3-   # each key's size, label and type, without its fingerprint
+ssh pull-srv true; echo "rc=$?"                              # rc=1: such a key runs nothing but rsync, not even true, which does nothing and succeeds
 ```
 
 **Careful:** a private key, the file without `.pub`, is a password. It never
@@ -611,6 +676,8 @@ These change what runs:
 sudo docker compose up -d                    # starts what compose.yaml describes, in the background
 sudo docker compose up -d --force-recreate   # creates the container again, so that it reads a changed configuration file
 sudo docker compose down                     # stops it and removes the container; the data folder stays
+sudo docker compose stop                     # stops it and keeps the container
+sudo docker compose start                    # starts a stopped container again
 ```
 
 In `compose.yaml`:
@@ -620,7 +687,11 @@ In `compose.yaml`:
 - `./data:/var/lib/ntfy` under `volumes` keeps the container's data in a folder
   of the machine, so that it outlives the container;
 - `image: binwiederhier/ntfy:v2.28.0` fixes the version, so an update is a line
-  that changes.
+  that changes;
+- `restart: unless-stopped` starts the container again after a crash or a
+  boot, but not after it was stopped by hand, as `docker compose stop` does:
+  it then stays stopped until `start`
+  ([backups guide](guides/back-up-at-home.md), section 8).
 
 ```bash
 sudo docker run --rm hello-world   # Hello from Docker!: Docker works
