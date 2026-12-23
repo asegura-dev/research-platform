@@ -57,12 +57,17 @@
 > 07:50 the timer had gathered them 42 more times, all good. On that run the
 > service host's copy was first looked at before the top of the hour, when
 > `hourly.0` was still the copy of 14:00 and held no `elsewhere/`.
-> Section 8 ran on 2026-12-20 and 2026-12-21: `/srv` held only ntfy's folder,
-> 224 KB. The first pack, through its unit at 07:49, stopped ntfy for 0.36
-> seconds and held 17,789 bytes. The workstation's new key listed it, and was
-> refused when it tried to write, to leave the folder or to run a command;
+> Section 8 ran from 2026-12-20 to 2026-12-23: `/srv` held only ntfy's
+> folder, 224 KB. The first pack, through its unit at 07:49, stopped ntfy for
+> 0.36 seconds and held 17,789 bytes. The workstation's new key listed it, and
+> was refused when it tried to write, to leave the folder or to run a command;
 > its first pull, at 09:16, brought the same bytes, and from 11:25 to 15:25
-> its timer pulled five times, all good. On that run the first read-only
+> its timer pulled five times, all good. The timer packed at 03:30 on
+> 2026-12-22 and 2026-12-23, 17,803 and 17,571 bytes. The workstation was off
+> from 00:23 on the 22nd to 07:41 on the 23rd, so its next pull, at 08:25,
+> brought both, with the same SHA-256 sums on both hosts; meanwhile 31 hourly
+> copies of the results failed, the check `backups` emailed, and the copy of
+> 08:00 worked. On that run the first read-only
 > block also ran on the workstation, where `/srv` is empty, and changed
 > nothing. Section 9, a restore, has not run yet.
 
